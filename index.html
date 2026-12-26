@@ -1,0 +1,230 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MAPORA Harita Atölyesi</title>
+<meta name="claude:search" content="Gerçek dünya ve kurgusal harita yapma aracı. Ülkeler veya altıgen araziler boyanır, işaret ve lejant eklenir, PNG ya da SVG indirilir. MapChart benzeri harita editörü ve fantezi harita oluşturucu.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Alegreya:wght@700&family=Alegreya+Sans:wght@400;700&display=swap">
+<style>
+:root{box-sizing:border-box;padding:env(safe-area-inset-top,0) 0 env(safe-area-inset-bottom,0);--bg:#eef1f2;--panel:#fff;--ink:#17283a;--mute:#5c6c7b;--line:#cbd5da;--sea:#b9d3da;--accent:#a8324a;color-scheme:light}
+@media(prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#101a24;--panel:#172431;--ink:#e6edf1;--mute:#9aabb8;--line:#2d4050;--sea:#1c3848;--accent:#e58293;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#101a24;--panel:#172431;--ink:#e6edf1;--mute:#9aabb8;--line:#2d4050;--sea:#1c3848;--accent:#e58293;color-scheme:dark}
+*{box-sizing:border-box}html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:15px 'Alegreya Sans',system-ui,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button,input,select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;min-height:38px;padding:0 10px}
+button{cursor:pointer}button.on{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+header{display:flex;gap:6px;align-items:center;padding:8px 10px;background:var(--panel);border-bottom:1px solid var(--line)}
+header b{font:700 22px Alegreya,serif;margin-right:6px}
+#title{flex:1;min-width:0}
+main{flex:1;min-height:0;display:grid;grid-template-columns:1fr 310px}
+#stage{position:relative;min-height:0;background:var(--sea)}
+#map{width:100%;height:100%;display:block;touch-action:none;cursor:crosshair}
+#map.pan{cursor:grab}
+#tools{position:absolute;left:10px;top:10px;display:flex;flex-direction:column;gap:4px}
+#zoom{position:absolute;right:10px;top:10px;display:flex;flex-direction:column;gap:4px}
+#msg{position:absolute;left:10px;bottom:8px;right:10px;font-size:13px;pointer-events:none}
+aside{overflow:auto;background:var(--panel);border-left:1px solid var(--line);padding:12px}
+section{margin-bottom:18px}h2{font:700 17px Alegreya,serif;margin:0 0 8px}
+.row{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:6px}.row>input:not([type=color]),.row>select{flex:1;min-width:0}
+.sw{width:34px;height:34px;min-height:0;padding:0;border-radius:50%}.sw.on{outline:3px solid var(--ink);outline-offset:2px}
+input[type=color]{width:44px;padding:3px}
+[hidden]{display:none!important}
+@media(max-width:760px){main{grid-template-columns:1fr;grid-template-rows:minmax(0,3fr) minmax(0,2fr)}aside{border-left:0;border-top:1px solid var(--line)}header b{display:none}header button{padding:0 8px}}
+</style>
+</head>
+<body>
+<header>
+ <b>MAPORA</b>
+ <input id="title" aria-label="Harita başlığı" value="Benim haritam">
+ <button id="undo">Geri al</button><button id="redo">Yinele</button>
+ <button id="png">PNG indir</button>
+</header>
+<main>
+ <div id="stage">
+  <svg id="map" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Harita"></svg>
+  <div id="tools">
+   <button data-tool="paint" class="on">Boya</button><button data-tool="pan">Gez</button><button data-tool="mark">İşaret</button><button data-tool="erase">Sil</button>
+  </div>
+  <div id="zoom"><button id="zin" aria-label="Yakınlaştır">+</button><button id="zout" aria-label="Uzaklaştır">−</button><button id="fit">Sığdır</button></div>
+  <div id="msg" aria-live="polite"></div>
+ </div>
+ <aside>
+  <section>
+   <div class="row"><button data-mode="world" class="on">Dünya</button><button data-mode="fantasy">Kurgusal</button><button data-mode="geo">Kendi dosyam</button></div>
+   <div class="row" id="pWorld"><input id="find" list="names" placeholder="Ülke ara (İngilizce ad)"><datalist id="names"></datalist></div>
+   <div id="pFantasy" hidden>
+    <div class="row"><input id="seed" type="number" aria-label="Dünya numarası" value="42"><select id="shape" aria-label="Kara biçimi"><option value="isles">Takımadalar</option><option value="continent">Tek kıta</option><option value="blank">Boş deniz</option></select></div>
+    <div class="row"><button id="gen">Yeni dünya üret</button><select id="brush" aria-label="Fırça boyutu"><option value="0">İnce fırça</option><option value="1" selected>Orta fırça</option><option value="2">Kalın fırça</option></select></div>
+   </div>
+   <div class="row" id="pGeo" hidden><input type="file" id="geo" accept=".json,.geojson" aria-label="GeoJSON dosyası"></div>
+  </section>
+  <section>
+   <h2>Renk</h2>
+   <div class="row" id="terrain" hidden></div>
+   <div class="row" id="colors"></div>
+  </section>
+  <section>
+   <h2>İşaret</h2>
+   <div class="row"><select id="sym" aria-label="Simge"><option>●</option><option>★</option><option>▲</option><option>♜</option><option>⚓</option><option value="">Yalnız yazı</option></select><input id="label" placeholder="Yer adı yaz, haritaya dokun"></div>
+  </section>
+  <section><h2>Lejant</h2><div id="legend">Boyadıkça renkler burada listelenir.</div></section>
+  <section><h2>Proje</h2>
+   <div class="row"><button id="svgb">SVG indir</button><button id="save">Projeyi kaydet</button></div>
+   <div class="row"><label>Proje aç <input type="file" id="open" accept=".json"></label></div>
+   <div class="row"><button id="clear">Bu haritayı temizle</button></div>
+  </section>
+ </aside>
+</main>
+<script>var W=null;window.jsVectorMap={addMap:function(n,d){W=d}}</script>
+<script src="https://cdn.jsdelivr.net/npm/jsvectormap@1.5.3/dist/maps/world.js"></script>
+<script>
+const $=id=>document.getElementById(id),NS='http://www.w3.org/2000/svg',svg=$('map');
+const PAL=['#c8455a','#e58a3c','#e8c547','#5a9a68','#3f8f9c','#4a6fb5','#8a63a8','#8c6a50','#394a5a','#f4f1ea'];
+const TER={Deniz:'#8fb8c6',Kumsal:'#e3d3a3',Ova:'#a9c27f',Orman:'#557f55',Tepe:'#b79b6b','Dağ':'#7d7471',Kar:'#f2f5f6'};
+const blank=()=>({fills:{},marks:[],names:{}});
+let S={mode:'world',title:'Benim haritam',seed:42,shape:'isles',world:blank(),fantasy:blank(),geo:blank()};
+let tool='paint',color=PAL[0],view,full,cells={},geoShapes=[],undoS=[],redoS=[],G,M;
+const valid=o=>o&&['world','fantasy','geo'].every(k=>o[k]&&o[k].fills&&Array.isArray(o[k].marks)&&o[k].names);
+try{const o=JSON.parse(localStorage.mapora);if(valid(o))S=o}catch(e){}
+const cur=()=>S[S.mode];
+const save=()=>{try{localStorage.mapora=JSON.stringify(S)}catch(e){}};
+const say=t=>$('msg').textContent=t;
+function el(tag,at,parent){const e=document.createElementNS(NS,tag);for(const k in at)e.setAttribute(k,at[k]);if(parent)parent.appendChild(e);return e}
+
+function terrain(){
+ const h=(x,y)=>{const n=Math.sin(x*127.1+y*311.7+S.seed*74.7)*43758.5453;return n-Math.floor(n)};
+ const noise=(x,y)=>{const i=Math.floor(x),j=Math.floor(y),f=x-i,g=y-j,u=f*f*(3-2*f),v=g*g*(3-2*g);return (h(i,j)*(1-u)+h(i+1,j)*u)*(1-v)+(h(i,j+1)*(1-u)+h(i+1,j+1)*u)*v};
+ return (c,r)=>{
+  if(S.shape==='blank')return 'Deniz';
+  let e=noise(c/7,r/7)*.65+noise(c/3,r/3)*.25+noise(c,r)*.1;
+  const d=Math.hypot((c-28)/28,(r-18)/18);
+  e+=S.shape==='continent'?.3-d*.45:-Math.max(0,d-.7)*.6;
+  if(e<.5)return 'Deniz';if(e<.53)return 'Kumsal';if(e>.76)return 'Kar';if(e>.7)return 'Dağ';if(e>.64)return 'Tepe';
+  return noise(c/4+40,r/4+40)>.55?'Orman':'Ova';
+ };
+}
+const project=p=>[p[0]*5,-p[1]*5];
+const paintable=(id,d,base,name)=>{const p=el('path',{d,'data-id':id,'data-base':base,fill:cur().fills[id]||base,stroke:S.mode==='fantasy'?'none':'#526574','stroke-width':.7,'vector-effect':'non-scaling-stroke','fill-rule':'evenodd'},G);if(name)el('title',{},p).textContent=name;cells[id]=p};
+function build(){
+ svg.textContent='';cells={};G=el('g',{},svg);M=el('g',{},svg);
+ if(S.mode==='world'){
+  if(!W){say('Dünya verisi yüklenemedi. Bağlantınızı kontrol edip sayfayı yenileyin.');full=[0,0,900,440]}
+  else{for(const k in W.paths)paintable(k,W.paths[k].path,'#e9e6dc',W.paths[k].name);full=[0,0,W.width,W.height]}
+ }else if(S.mode==='fantasy'){
+  const t=terrain(),R=10,w=R*Math.sqrt(3);
+  for(let r=0;r<36;r++)for(let c=0;c<56;c++){
+   const x=c*w+(r%2)*w/2,y=r*15;
+   paintable(c+'_'+r,`M${x} ${y-R-.3}l${w/2+.3} ${R/2}v${R}l${-w/2-.3} ${R/2+.3}l${-w/2-.3} ${-R/2-.3}v${-R}z`,TER[t(c,r)]);
+  }
+  full=[-w/2,-R,56.5*w,545];
+ }else{
+  let a=1e9,b=1e9,c=-1e9,d=-1e9;
+  geoShapes.forEach((f,i)=>{let s='';f.rings.forEach(r=>{s+='M'+r.map(p=>{const[x,y]=project(p);a=Math.min(a,x);b=Math.min(b,y);c=Math.max(c,x);d=Math.max(d,y);return x.toFixed(2)+' '+y.toFixed(2)}).join('L')+'Z'});paintable('g'+i,s,'#e9e6dc',f.name)});
+  full=geoShapes.length?[a,b,c-a||1,d-b||1]:[0,0,900,440];
+  if(!geoShapes.length)say('Bir GeoJSON dosyası seçin (il, ilçe, bölge haritası olabilir).');
+ }
+ fit();legend();
+}
+function setView(){svg.setAttribute('viewBox',view.join(' '));marks(view[2])}
+function fit(){view=[...full];setView()}
+function marks(width){
+ M.textContent='';const s=Math.max(width/65,full[2]/220);
+ cur().marks.forEach((m,i)=>{const t=el('text',{x:m.x,y:m.y,'font-size':s,'text-anchor':'middle','font-family':'Georgia,serif','font-weight':'bold',fill:'#14202c',stroke:'#fff','stroke-width':s/6,'paint-order':'stroke','data-mark':i},M);
+  if(m.s)el('tspan',{},t).textContent=m.s;
+  if(m.t)el('tspan',m.s?{x:m.x,dy:'1.1em'}:{},t).textContent=m.t});
+}
+function zoom(f,cx=view[0]+view[2]/2,cy=view[1]+view[3]/2){
+ const w=Math.min(full[2]*2,Math.max(full[2]/40,view[2]*f));f=w/view[2];
+ view=[cx-(cx-view[0])*f,cy-(cy-view[1])*f,w,view[3]*f];setView();
+}
+const point=(x,y)=>new DOMPoint(x,y).matrixTransform(svg.getScreenCTM().inverse());
+
+const snap=()=>{undoS.push(JSON.stringify(cur()));if(undoS.length>60)undoS.shift();redoS=[]};
+function restore(from,to){if(!from.length)return;to.push(JSON.stringify(cur()));S[S.mode]=JSON.parse(from.pop());refresh()}
+function refresh(){for(const id in cells)cells[id].setAttribute('fill',cur().fills[id]||cells[id].dataset.base);marks(view[2]);legend();save()}
+function paint(x,y){
+ const t=document.elementFromPoint(x,y);if(!t||!svg.contains(t))return;
+ const mk=t.closest('[data-mark]');
+ if(tool==='erase'&&mk){cur().marks.splice(+mk.dataset.mark,1);marks(view[2]);return}
+ const id=t.dataset.id;if(!id)return;
+ let ids=[id];
+ if(S.mode==='fantasy'){const[c,r]=id.split('_').map(Number),n=+$('brush').value;
+  if(n){const o=cells[id].getBBox();ids=[];for(let j=r-n;j<=r+n;j++)for(let i=c-n-1;i<=c+n+1;i++){const e=cells[i+'_'+j];if(e){const b=e.getBBox();if(Math.hypot(b.x-o.x,b.y-o.y)<=n*18)ids.push(i+'_'+j)}}}}
+ ids.forEach(k=>{if(tool==='erase')delete cur().fills[k];else cur().fills[k]=color;cells[k].setAttribute('fill',cur().fills[k]||cells[k].dataset.base)});
+}
+const P=new Map();let moved=0,multi=false,stroke=false;
+svg.onpointerdown=e=>{svg.setPointerCapture(e.pointerId);P.set(e.pointerId,[e.clientX,e.clientY]);if(P.size===1){moved=0;multi=stroke=false}else multi=true};
+const begin=(x,y)=>{if(!stroke){snap();stroke=true}paint(x,y)};
+svg.onpointermove=e=>{
+ const old=P.get(e.pointerId);if(!old)return;const now=[e.clientX,e.clientY];
+ moved+=Math.hypot(now[0]-old[0],now[1]-old[1]);
+ if(P.size===2){const o=[...P].find(p=>p[0]!==e.pointerId)[1];
+  const d0=Math.hypot(old[0]-o[0],old[1]-o[1]),d1=Math.hypot(now[0]-o[0],now[1]-o[1]);
+  const a=point((old[0]+o[0])/2,(old[1]+o[1])/2),b=point((now[0]+o[0])/2,(now[1]+o[1])/2);
+  view[0]+=a.x-b.x;view[1]+=a.y-b.y;setView();if(d1>0){const c=point((now[0]+o[0])/2,(now[1]+o[1])/2);zoom(d0/d1,c.x,c.y)}
+ }else if(tool==='pan'){const a=point(...old),b=point(...now);view[0]+=a.x-b.x;view[1]+=a.y-b.y;setView()}
+ else if(!multi&&tool!=='mark'&&moved>6)begin(...now);
+ P.set(e.pointerId,now);
+};
+svg.onpointerup=e=>{
+ if(!P.delete(e.pointerId)||P.size)return;
+ if(!multi&&moved<=6&&tool!=='pan'){
+  if(tool==='mark'){const t=$('label').value.trim(),s=$('sym').value;if(!t&&!s)return say('Önce bir yer adı yazın.');snap();stroke=true;const p=point(e.clientX,e.clientY);cur().marks.push({x:p.x,y:p.y,s,t})}
+  else begin(e.clientX,e.clientY);
+ }
+ if(stroke){marks(view[2]);legend();save()}
+};
+svg.onpointercancel=e=>P.delete(e.pointerId);
+svg.addEventListener('wheel',e=>{e.preventDefault();const p=point(e.clientX,e.clientY);zoom(e.deltaY>0?1.15:.87,p.x,p.y)},{passive:false});
+
+const used=()=>[...new Set(Object.values(cur().fills))].filter(c=>S.mode!=='fantasy'||!Object.values(TER).includes(c));
+function legend(){
+ const L=$('legend'),u=used();L.textContent=u.length?'':'Boyadıkça renkler burada listelenir.';
+ u.forEach(c=>{const d=document.createElement('div');d.className='row';const s=document.createElement('button');s.className='sw';s.style.background=c;s.onclick=()=>pick(c);s.setAttribute('aria-label','Bu rengi seç');
+  const i=document.createElement('input');i.value=cur().names[c]||'';i.placeholder=S.mode==='fantasy'?'Krallık adı':'Bu renk neyi gösteriyor?';i.oninput=()=>{cur().names[c]=i.value;save()};d.append(s,i);L.append(d)});
+}
+function pick(c){color=c;document.querySelectorAll('.sw[data-c]').forEach(b=>b.classList.toggle('on',b.dataset.c===c));if(tool!=='paint')setTool('paint')}
+function swatch(c,name,box){const b=document.createElement('button');b.className='sw';b.dataset.c=c;b.style.background=c;b.title=name;b.setAttribute('aria-label',name);b.onclick=()=>pick(c);$(box).append(b)}
+PAL.forEach(c=>swatch(c,'Renk '+c,'colors'));Object.entries(TER).forEach(([n,c])=>swatch(c,n,'terrain'));
+const custom=document.createElement('input');custom.type='color';custom.value='#ff7aa2';custom.setAttribute('aria-label','Özel renk');custom.oninput=()=>pick(custom.value);$('colors').append(custom);
+function setTool(t){tool=t;svg.classList.toggle('pan',t==='pan');document.querySelectorAll('[data-tool]').forEach(b=>b.classList.toggle('on',b.dataset.tool===t))}
+function setMode(m){S.mode=m;undoS=[];redoS=[];document.querySelectorAll('[data-mode]').forEach(b=>b.classList.toggle('on',b.dataset.mode===m));$('pWorld').hidden=m!=='world';$('pFantasy').hidden=$('terrain').hidden=m!=='fantasy';$('pGeo').hidden=m!=='geo';say('İki parmakla ya da fare tekerleğiyle yakınlaştırın.');build();save()}
+
+let dl=null;if(window.claude&&claude.use)claude.use('downloads').then(d=>dl=d);
+async function give(filename,data){
+ try{if(dl)await dl.save({filename,data});else{const a=document.createElement('a');a.href=URL.createObjectURL(data instanceof Blob?data:new Blob([data]));a.download=filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),5000)}}
+ catch(e){say('Dosya indirilemedi. Tekrar deneyin.')}
+}
+function picture(){
+ marks(full[2]);const c=svg.cloneNode(true);setView();
+ const[x,y,w,h]=full,u=w/70,list=used().filter(k=>cur().names[k]),top=u*2.5,bottom=list.length*u*1.6+u,H=h+top+bottom;
+ c.setAttribute('viewBox',[x,y-top,w,H].join(' '));c.setAttribute('width',2400);c.setAttribute('height',Math.round(2400*H/w));
+ c.insertBefore(el('rect',{x,y:y-top,width:w,height:H,fill:'#b9d3da'}),c.firstChild);
+ const text=(s,tx,ty,size)=>el('text',{x:tx,y:ty,'font-size':size,'font-family':'Georgia,serif',fill:'#14202c'},c).textContent=s;
+ text(S.title,x+u,y-u*.7,u*1.6);
+ list.forEach((k,i)=>{const ly=y+h+u*(.6+i*1.6);el('rect',{x:x+u,y:ly,width:u,height:u,fill:k,stroke:'#14202c','stroke-width':u/12},c);text(cur().names[k],x+u*2.6,ly+u*.85,u)});
+ return new XMLSerializer().serializeToString(c);
+}
+$('svgb').onclick=()=>give('mapora.svg',picture());
+$('png').onclick=()=>{const img=new Image();img.onload=()=>{const c=document.createElement('canvas');c.width=img.width;c.height=img.height;c.getContext('2d').drawImage(img,0,0);c.toBlob(b=>give('mapora.png',b))};img.onerror=()=>say('PNG oluşturulamadı. SVG indirmeyi deneyin.');img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(picture())};
+$('save').onclick=()=>give('mapora-proje.json',JSON.stringify({...S,shapes:geoShapes}));
+$('open').onchange=async e=>{try{const o=JSON.parse(await e.target.files[0].text());if(!valid(o))throw 0;geoShapes=o.shapes||[];delete o.shapes;S=o;sync();setMode(S.mode)}catch(x){say('Bu dosya bir MAPORA projesi değil.')}e.target.value=''};
+$('geo').onchange=async e=>{try{const o=JSON.parse(await e.target.files[0].text());
+ geoShapes=o.features.filter(f=>f.geometry&&/Polygon$/.test(f.geometry.type)).map(f=>{const g=f.geometry,p=f.properties||{};return{name:p.shapeName||p.NAME_1||p.name||p.NAME||p.ADMIN||'',rings:g.type==='Polygon'?g.coordinates:g.coordinates.flat()}});
+ if(!geoShapes.length)throw 0;S.geo=blank();say(geoShapes.length+' bölge yüklendi.');build()}catch(x){say('Dosyada çizilebilir bölge yok. Poligon içeren bir GeoJSON seçin.')}};
+$('find').onchange=e=>{const q=e.target.value.toLowerCase(),id=W&&Object.keys(W.paths).find(k=>W.paths[k].name.toLowerCase()===q);if(!id)return say('Ülke bulunamadı. Listeden seçin.');const b=cells[id].getBBox(),w=Math.max(b.width*2.5,90),h=w*full[3]/full[2];view=[b.x+b.width/2-w/2,b.y+b.height/2-h/2,w,h];setView()};
+if(W)Object.values(W.paths).forEach(p=>$('names').append(new Option(p.name)));
+$('gen').onclick=()=>{let n=+$('seed').value;if(n===S.seed)n++;S.seed=n;$('seed').value=n;S.shape=$('shape').value;S.fantasy=blank();undoS=[];redoS=[];build();save()};
+$('clear').onclick=()=>{snap();S[S.mode]=blank();refresh();say('Temizlendi. Geri al ile döndürebilirsiniz.')};
+$('undo').onclick=()=>restore(undoS,redoS);$('redo').onclick=()=>restore(redoS,undoS);
+$('zin').onclick=()=>zoom(.7);$('zout').onclick=()=>zoom(1.4);$('fit').onclick=fit;
+$('title').oninput=e=>{S.title=e.target.value;save()};
+document.querySelectorAll('[data-tool]').forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
+document.querySelectorAll('[data-mode]').forEach(b=>b.onclick=()=>setMode(b.dataset.mode));
+function sync(){$('title').value=S.title;$('seed').value=S.seed;$('shape').value=S.shape}
+sync();pick(color);setMode(S.mode);
+</script>
+</body>
+</html>
